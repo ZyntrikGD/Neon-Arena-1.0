@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEON ARENA FIX</title>
+    <style>
+        body { margin: 0; background: #000; overflow: hidden; touch-action: none; font-family: 'Arial', sans-serif; color: #fff; }
+        canvas { display: block; z-index: 1; }
+
+        /* Capas de Interfaz */
+        .ui-layer { position: absolute; z-index: 100; pointer-events: none; }
+
+        /* Nivel y Masa (Top Izquierda) */
+        #ui { top: 15px; left: 15px; display: none; }
+        #lvl-bar { width: 140px; height: 6px; background: rgba(0,255,255,0.1); border: 1px solid #0ff; border-radius: 4px; margin-top: 4px; overflow: hidden; }
+        #lvl-fill { width: 0%; height: 100%; background: #0ff; box-shadow: 0 0 10px #0ff; }
+
+        /* Leaderboard (Top Derecha) */
+        #leaderboard { top: 15px; right: 15px; background: rgba(0,0,0,0.8); padding: 10px; border: 1px solid #0ff; border-radius: 8px; font-size: 11px; min-width: 130px; display: none; }
+        .lb-row { display: flex; justify-content: space-between; margin: 2px 0; color: #0ff; }
+        .lb-me { color: #fff; font-weight: bold; }
+
+        /* Controles (Abajo) */
+        .ctrl { position: absolute; bottom: 30px; z-index: 150; user-select: none; display: none; pointer-events: auto; }
+        #joy-base { left: 40px; width: 90px; height: 90px; background: rgba(255,255,255,0.05); border: 2px solid rgba(0,255,255,0.2); border-radius: 50%; }
+        #joy-stick { position: absolute; top: 25px; left: 25px; width: 40px; height: 40px; background: #0ff; border-radius: 50%; box-shadow: 0 0 15px #0ff; }
+        #btn-dash { right: 40px; width: 80px; height: 80px; background: rgba(255,0,255,0.1); border: 2px solid #f0f; border-radius: 50%; color: #f0f; display: flex; justify-content: center; align-items: center; font-weight: bold; font-size: 14px; }
+
+        /* Menú Principal */
+        #menu { position: fixed; inset: 0; background: radial-gradient(circle, #101025, #000); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 1000; }
+        #menu h1 { font-size: 40px; color: #0ff; text-shadow: 0 0 20px #0ff; margin-bottom: 30px; }
+        #menu input { background: transparent; border: 2px solid #0ff; padding: 12px; color: #fff; text-align: center; border-radius: 10px; margin-bottom: 20px; outline: none; }
+        #menu button { background: #0ff; border: none; padding: 15px 50px; font-weight: bold; cursor: pointer; border-radius: 10px; color: #000; box-shadow: 0 0 15px #0ff; }
+
+        /* Pantalla Horizontal */
+        @media (orientation: portrait) {
+            #rotate-msg { display: flex !important; }
+        }
+        #rotate-msg { position: fixed; inset: 0; background: #000; z-index: 2000; display: none; flex-direction: column; justify-content: center; align-items: center; text-align: center; color: #0ff; }
+    </style>
+</head>
+<body>
+
+    <div id="rotate-msg">
+        <h2>🔄 GIRA TU DISPOSITIVO</h2>
+        <p>El juego solo funciona en modo horizontal</p>
+    </div>
+
+    <div id="menu">
+        <h1>NEON ARENA</h1>
+        <input type="text" id="nick" placeholder="TU NOMBRE" maxlength="10">
+        <button id="startBtn">JUGAR AHORA</button>
+    </div>
+
+    <div id="ui" class="ui-layer">
+        MASA: <span id="p">0</span> | LVL: <span id="l">1</span>
+        <div id="lvl-bar"><div id="lvl-fill"></div></div>
+    </div>
+
+    <div id="leaderboard" class="ui-layer">
+        <div id="lb-list"></div>
+    </div>
+    
+    <div id="joy-base" class="ctrl"><div id="joy-stick"></div></div>
+    <div id="btn-dash" class="ctrl">DASH</div>
+    
+    <canvas id="c"></canvas>
+
+    <script>
+        const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+        const SZ = 10000, RAD = 4800;
+        let zm = 1, pts = 0, lvl = 1, nextLvl = 500, playing = false;
+        let joyId = null, jAng = 0, jDist = 0, isDashing = false;
+
+        function resz() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+        window.onresize = resz; resz();
+
+        let p = { x: SZ/2, y: SZ/2, r: 25, v: 6, ang: 0, col: "#0ff", ver: 3, isStar: false, name: "" };
+        let food = Array.from({length: 500}, () => genF());
+        let enemies = Array.from({length: 12}, () => genEnemy(true));
+
+        function genF() {
+            let a = Math.random()*6.28, r = Math.random()*RAD;
+            return { x: SZ/2+Math.cos(a)*r, y: SZ/2+Math.sin(a)*r, c: `hsl(${Math.random()*360},70%,60%)` };
+        }
+
+        function genEnemy(safe) {
+            let a = Math.random()*6.28, r = safe ? (1200+Math.random()*3000) : Math.random()*RAD;
+            return { x: SZ/2+Math.cos(a)*r, y: SZ/2+Math.sin(a)*r, r: 20+Math.random()*100, pts: 300, v: 3+Math.random()*2, col: `hsl(${Math.random()*360},80%,50%)`, ver: 3+Math.floor(Math.random()*5), ang: Math.random()*6.28, name: "BOT-"+Math.floor(Math.random()*99) };
+        }
+
+        document.getElementById("startBtn").onclick = () => {
+            p.name = document.getElementById("nick").value || "Player";
+            document.getElementById("menu").style.display = "none";
+            document.getElementById("ui").style.display = "block";
+            document.getElementById("leaderboard").style.display = "block";
+            document.querySelectorAll(".ctrl").forEach(e => e.style.display = "flex");
+            playing = true;
+            loop();
+        };
+
+        function drawShape(x, y, r, v, a, col, isStar, name) {
+            ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+            ctx.beginPath();
+            let ptsCount = isStar ? v * 2 : v;
+            for(let i=0; i<ptsCount; i++) {
+                let rot = i * (Math.PI * 2 / ptsCount);
+                let dist = (isStar && i%2!==0) ? r * 0.45 : r;
+                ctx.lineTo(dist * Math.cos(rot), dist * Math.sin(rot));
+            }
+            ctx.closePath();
+            ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+            ctx.restore();
+            ctx.fillStyle = "#fff"; ctx.font = "12px Arial"; ctx.textAlign = "center";
+            ctx.fillText(name, x, y - r - 10);
+        }
+
+        function drawMinimap() {
+            const ms = 110, mx = canvas.width - ms - 20, my = canvas.height - ms - 20;
+            ctx.save(); ctx.translate(mx, my);
+            ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+            ctx.beginPath(); ctx.arc(ms/2, ms/2, ms/2, 0, 6.28); ctx.fill();
+            ctx.strokeStyle = "#0ff"; ctx.stroke();
+            const sc = (ms/2) / RAD;
+            enemies.forEach(en => {
+                ctx.fillStyle = "red";
+                ctx.beginPath(); ctx.arc(ms/2+(en.x-SZ/2)*sc, ms/2+(en.y-SZ/2)*sc, 2, 0, 6.28); ctx.fill();
+            });
+            ctx.fillStyle = "#fff";
+            ctx.beginPath(); ctx.arc(ms/2+(p.x-SZ/2)*sc, ms/2+(p.y-SZ/2)*sc, 3, 0, 6.28); ctx.fill();
+            ctx.restore();
+        }
+
+        // Touch handlers corregidos
+        window.addEventListener('touchstart', e => {
+            for(let t of e.changedTouches) {
+                if(t.clientX < window.innerWidth/2) joyId = t.identifier;
+                else isDashing = true;
+            }
+        }, {passive: false});
+
+        window.addEventListener('touchmove', e => {
+            for(let t of e.changedTouches) if(t.identifier === joyId) {
+                let rect = document.getElementById("joy-base").getBoundingClientRect();
+                let dx = t.clientX - (rect.left + 45), dy = t.clientY - (rect.top + 45);
+                jAng = Math.atan2(dy, dx); jDist = Math.min(Math.hypot(dx, dy), 35);
+                document.getElementById("joy-stick").style.transform = `translate(${Math.cos(jAng)*jDist}px, ${Math.sin(jAng)*jDist}px)`;
+            }
+        }, {passive: false});
+
+        window.addEventListener('touchend', e => {
+            for(let t of e.changedTouches) {
+                if(t.identifier === joyId) { joyId = null; jDist = 0; document.getElementById("joy-stick").style.transform = `translate(0,0)`; }
+                else isDashing = false;
+            }
+        });
+
+        function loop() {
+            if(!playing) return;
+            zm += (Math.max(0.05, Math.min(1.0, 500/(400+p.r))) - zm) * 0.05;
+            ctx.fillStyle = "#010108"; ctx.fillRect(0,0,canvas.width,canvas.height);
+
+            ctx.save();
+            ctx.translate(canvas.width/2, canvas.height/2); ctx.scale(zm, zm); ctx.translate(-p.x, -p.y);
+
+            // Borde Arena
+            ctx.strokeStyle = "rgba(0,255,255,0.15)"; ctx.lineWidth = 20;
+            ctx.beginPath(); ctx.arc(SZ/2, SZ/2, RAD, 0, 6.28); ctx.stroke();
+
+            // Comida
+            food.forEach((f, i) => {
+                ctx.fillStyle = f.c; ctx.fillRect(f.x-8, f.y-8, 16, 16);
+                if(Math.hypot(p.x-f.x, p.y-f.y) < p.r) { food[i] = genF(); pts += 20; p.r += 0.15; }
+            });
+
+            // Bots
+            enemies.forEach((en, i) => {
+                en.x += Math.cos(en.ang) * en.v; en.y += Math.sin(en.ang) * en.v;
+                let d = Math.hypot(p.x-en.x, p.y-en.y);
+                if(d < p.r && p.r > en.r*1.1) { pts += 500; p.r += en.r*0.2; enemies[i]=genEnemy(false); }
+                else if(d < en.r && en.r > p.r*1.1) { playing=false; location.reload(); }
+                drawShape(en.x, en.y, en.r, en.ver, en.ang, en.col, false, en.name);
+            });
+
+            // Player
+            if(jDist > 5) {
+                let s = (isDashing && pts > 200) ? p.v*2.2 : p.v;
+                if(isDashing && pts > 200) { pts -= 3; p.r -= 0.02; }
+                p.x += Math.cos(jAng)*s; p.y += Math.sin(jAng)*s; p.ang = jAng;
+            }
+
+            drawShape(p.x, p.y, p.r, p.ver, p.ang, p.col, p.isStar, p.name);
+            ctx.restore();
+
+            // UI Update
+            if(pts >= nextLvl) { lvl++; nextLvl *= 1.4; p.ver++; p.isStar = (lvl%2==0); }
+            document.getElementById("p").innerText = Math.floor(pts);
+            document.getElementById("l").innerText = lvl;
+            document.getElementById("lvl-fill").style.width = (pts/nextLvl*100)+"%";
+
+            drawMinimap();
+            requestAnimationFrame(loop);
+        }
+    </script>
+</body>
+</html>
